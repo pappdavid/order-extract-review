@@ -1,0 +1,27 @@
+From: Kati Szabo <purchasing@brightwater.example>
+To: orders@distributor.example
+Subject: RE: Order for next week - PO BW-55102
+Date: Mon, 30 Nov 2026 09:14:02 +0100
+
+Hi team,
+
+please book the following for us, same as last time but more gloves.
+
+Customer no: C-1001
+PO: BW-55102
+Order date: 30.11.2026
+Deliver by: 07.12.2026
+
+  2 x NTR-1002   Nitrile gloves L, box of 100     @ 8.90 EUR
+  10 x TAP-0450  Packing tape 48mm                @ 2.15 EUR
+  1 x KNF-0007   Safety cutter                    @ 14.50 EUR
+
+Total: 53.80 EUR
+
+Thanks,
+Kati
+
+> On Fri, 27 Nov 2026, orders@distributor.example wrote:
+> Your previous order:
+> 5 x NTR-1002   Nitrile gloves L, box of 100     @ 8.90 EUR
+> Total: 44.50 EUR

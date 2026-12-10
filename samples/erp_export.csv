@@ -1,0 +1,5 @@
+order_ref;customer_no;order_date;delivery_date;currency;sku;description;qty;unit_price;order_total
+SO-24-1187;C-1003;03.12.2026;10.12.2026;EUR;PAL-1200;Euro pallet 1200x800;12;9,50;1.149,00
+SO-24-1187;C-1003;03.12.2026;10.12.2026;EUR;STR-0019;Stretch film 500mm;30;34,50;1.149,00
+SO-24-1188;C-1001;03.12.2026;01.12.2026;EUR;lbl-77;Shipping labels A6;0;6,20;51,60
+SO-24-1188;C-1001;03.12.2026;01.12.2026;EUR;TAP-0450;Packing tape 48mm;24;2,15;51,60

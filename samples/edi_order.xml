@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Fictional EDI-style purchase order -->
+<PurchaseOrder>
+  <Header>
+    <OrderNumber>KL-88013</OrderNumber>
+    <BuyerId>C-1099</BuyerId>
+    <OrderDate>2026-12-02</OrderDate>
+    <DeliveryDate>2026-12-09</DeliveryDate>
+    <Currency>EUR</Currency>
+    <TotalAmount>1450.00</TotalAmount>
+  </Header>
+  <Lines>
+    <Line>
+      <Sku>CBL-2500</Sku>
+      <Description>Copper cable 2.5mm2, 100m drum</Description>
+      <Quantity>20</Quantity>
+      <UnitPrice>45.25</UnitPrice>
+    </Line>
+    <Line>
+      <Sku>CON-0110</Sku>
+      <Description>Lever connector, pack of 50</Description>
+      <Quantity>50</Quantity>
+      <UnitPrice>10.00</UnitPrice>
+    </Line>
+  </Lines>
+</PurchaseOrder>
