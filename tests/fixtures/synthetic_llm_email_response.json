@@ -1,0 +1,17 @@
+{
+  "_note": "Synthetic, hand-written fixture in the shape of an OpenAI chat.completions response. Not a recording of a live call; it says nothing about real extraction accuracy.",
+  "id": "chatcmpl-synthetic-0001",
+  "object": "chat.completion",
+  "model": "stub-model",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "refusal": null,
+        "content": "{\"order_id\": \"BW-55102\", \"customer_id\": \"C-1001\", \"order_date\": \"30.11.2026\", \"delivery_date\": \"07.12.2026\", \"currency\": \"EUR\", \"stated_total\": \"53.80 EUR\", \"lines\": [{\"sku\": \"NTR-1002\", \"description\": \"Nitrile gloves L, box of 100\", \"quantity\": \"2\", \"unit_price\": \"8.90 EUR\", \"line_amount\": null}, {\"sku\": \"TAP-0450\", \"description\": \"Packing tape 48mm\", \"quantity\": \"10\", \"unit_price\": \"2.15 EUR\", \"line_amount\": null}, {\"sku\": \"KNF-0007\", \"description\": \"Safety cutter\", \"quantity\": \"1\", \"unit_price\": \"14.50 EUR\", \"line_amount\": null}]}"
+      }
+    }
+  ]
+}

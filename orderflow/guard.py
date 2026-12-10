@@ -24,11 +24,11 @@ _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿"))
 def scan_for_injection(text: str) -> list[Issue]:
     """Return one prompt_injection issue per suspicious line."""
     issues = []
-    for line in text.splitlines():
+    for n, line in enumerate(text.splitlines(), 1):
         norm = unicodedata.normalize("NFKC", line).translate(_ZERO_WIDTH)
         hits = [r.pattern for r in _RE if r.search(norm)]
         if hits:
             issues.append(Issue(rule="prompt_injection", field="document",
                                 message=f"text tries to give instructions ({len(hits)} pattern(s)); not obeyed, sent to review",
-                                snippet=line.strip()[:240]))
+                                snippet=f"line {n}: {line.strip()[:240]}"))
     return issues
