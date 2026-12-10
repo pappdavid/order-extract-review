@@ -99,7 +99,13 @@ async function init() {
     $('runtime').replaceChildren(element('span', '● Ready · Python 3.12 / Pydantic 2 · runs locally, offline after load'));
     await run();
   } catch (error) {
-    $('runtime').replaceChildren(element('span', `Loading failed: ${error.message} Reload to retry; internet is required for the initial download.`));
+    const retry = element('button', 'Retry loading');
+    retry.type = 'button';
+    retry.addEventListener('click', () => location.reload());
+    $('runtime').replaceChildren(
+      element('span', `Loading failed: ${error.message} Internet is required for the initial download.`),
+      retry,
+    );
     $('runtime').setAttribute('role', 'alert');
   }
 }
