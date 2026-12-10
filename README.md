@@ -123,3 +123,7 @@ REVIEW.md             review objections and how each was handled
 ## License
 
 MIT, see `LICENSE`.
+
+## How this was built
+
+I wrote the spec (see `TASK.md`) and built this with AI coding agents, then ran two rounds of independent adversarial review and fixed every objection with a regression test (see `REVIEW.md`). All sample data and fixtures are synthetic. It is a prototype, not production software.
