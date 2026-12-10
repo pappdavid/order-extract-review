@@ -129,7 +129,7 @@ def test_readme_has_no_missing_original_spec_reference():
 
 def test_distribution_status_does_not_claim_existing_application_citations():
     readme = (ROOT / "README.md").read_text()
-    assert "Portfolio/profile listings and application citations are pending" in readme
+    assert "CV and application references are managed separately from this repository." in readme
 
 
 def test_oversized_source_line_requires_review():

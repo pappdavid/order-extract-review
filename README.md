@@ -2,6 +2,8 @@
 
 Live demo: https://pappdavid.github.io/order-extract-review/
 
+CV and application references are managed separately from this repository.
+
 Personal demo, built Dec 2026. Not a product. No real customers, orders or companies are involved: every sample document and master-data row is fictional.
 
 A Python 3.12 pipeline that turns incoming order documents (an email, an ERP CSV export, an XML order, or text extracted from a PDF) into validated JSON records for ERP import. Records that fail a rule are written to `exceptions.json` with the failing rule and its source location. The browser demo displays those exceptions in an in-browser review queue and does not send notifications or assign reviewers.
