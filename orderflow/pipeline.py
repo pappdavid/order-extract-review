@@ -76,7 +76,7 @@ def _isolated(doc: Document, extractor: Extractor, customers: dict[str, str]) ->
 def write_outputs(results: list[Result], out_dir: Path) -> tuple[Path, Path]:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    records = [r.record.model_dump(mode="json") for r in results if r.status == "accepted"]
+    records = [r.record.model_dump(mode="json") for r in results if r.record is not None and not r.issues]
     exceptions = [{"source": r.source, "kind": r.kind, "extractor": r.extractor, "order_id": r.order.order_id,
                    "issues": [i.model_dump() for i in r.issues], "extracted": r.order.model_dump()}
                   for r in results if r.status == "review"]

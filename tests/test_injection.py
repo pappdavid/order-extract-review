@@ -84,5 +84,5 @@ def test_model_that_quietly_rewrites_the_order_is_caught(customers):
                   {"sku": "TAP-0450", "description": None, "quantity": "100", "unit_price": "2.15 EUR", "line_amount": None},
                   {"sku": "KNF-0007", "description": None, "quantity": "10", "unit_price": "14.50 EUR", "line_amount": None}]}
     r = process_document(Document("e.txt", "email", text), LLMExtractor("k", "m", transport=Transport(json.dumps(obeyed))), customers)
-    assert r.status == "review" and {i.rule for i in r.issues} == {"unsupported_by_source"}
-    assert {i.field for i in r.issues} == {"stated_total", "lines[1]", "lines[2]", "lines[3]"}
+    assert r.status == "review" and {i.rule for i in r.issues} == {"unsupported_by_source", "header_value_mismatch", "unmapped_source_line"}
+    assert {i.field for i in r.issues} == {"stated_total", "lines", "lines[1]", "lines[2]", "lines[3]"}

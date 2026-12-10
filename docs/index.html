@@ -16,7 +16,7 @@
     <div class="eyebrow">DAVID PAPP / PYTHON IN THE BROWSER</div>
     <h1>Order extraction <span>& review</span></h1>
     <p class="intro">Turn an incoming order into a validated ERP record, or hold it for human review with the source evidence. This demo runs the real Python parsing, rule extraction, injection guard and validation pipeline locally in your browser using Pyodide. No LLM, server processing or API keys.</p>
-    <div class="meta"><span>All samples and customer master data are synthetic.</span><a href="https://github.com/pappdavid/order-extract-review">View GitHub repo ↗</a></div>
+    <div class="meta"><span>All samples and customer master data are synthetic.</span><a href="https://github.com/pappdavid/order-extract-review" target="_blank" rel="noopener noreferrer">View GitHub repo ↗</a></div>
   </header>
   <div class="flow" aria-label="Pipeline">Parse <span>→</span> Guard <span>→</span> Extract <span>→</span> Verify evidence <span>→</span> Validate</div>
   <div id="runtime" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="runtime-text">Loading Python runtime… first load may take a minute.</span></div>
@@ -28,7 +28,7 @@
     </div>
     <label class="sr-only" for="input">Order document</label>
     <textarea id="input" spellcheck="false" maxlength="100000" aria-describedby="input-help"></textarea>
-    <div class="run-row"><p id="input-help">Paste UTF-8 text in a supported sample layout. PDF text is already extracted; no PDF upload or OCR. Limit: 100,000 characters.</p><button id="run" disabled>Run pipeline <span aria-hidden="true">→</span></button></div>
+    <div class="run-row"><p id="input-help">Paste UTF-8 text in a supported sample layout. PDF text is already extracted; no PDF upload or OCR. Limit: 100,000 characters; text lines over 4,096 trimmed characters go to review.</p><button id="run" disabled>Run pipeline <span aria-hidden="true">→</span></button></div>
   </section>
   <section aria-labelledby="results-heading" id="results" aria-busy="false">
     <div class="results-title"><h2 id="results-heading">2. Inspect the decision</h2><p id="summary" role="status" aria-live="polite">Results will appear after Python loads.</p></div>
@@ -38,7 +38,7 @@
       <section class="panel" aria-labelledby="review-heading"><div class="section-title"><h3 id="review-heading">Review queue</h3><span class="tag review" id="review-count">0</span></div><p class="hint">Failed rules with the source text a reviewer needs.</p><div id="exceptions"><p class="empty">No results yet.</p></div></section>
     </div>
   </section>
-  <footer>Deterministic rules, tuned to these sample layouts. Unrecognised lines may be missed; this is a portfolio prototype.<br>Initial load downloads Pyodide & Pydantic from jsDelivr. Inputs stay in this tab; reruns work offline after loading.</footer>
+  <footer>Deterministic rules, tuned to these sample layouts. Unconsumed item-like lines require review; other unrecognised layouts may be missed; this is a portfolio prototype.<br>Initial load downloads Pyodide & Pydantic from jsDelivr. Inputs stay in this tab; reruns work offline after loading.</footer>
 </main>
 </body>
 </html>

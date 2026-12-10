@@ -17,7 +17,9 @@ def format_table(results: list[Result]) -> str:
     rows = [COLUMNS]
     for r in results:
         rules = sorted({i.rule for i in r.issues})
-        rows.append((Path(r.source).name, r.order.order_id or "-", r.order.customer_id or "-", str(len(r.order.lines)),
+        reference = f"#{r.order.order_id or '?'}" if r.kind == "csv" and r.extractor == "structured" else ""
+        filename = Path(r.source.removesuffix(reference)).name + reference
+        rows.append((filename, r.order.order_id or "-", r.order.customer_id or "-", str(len(r.order.lines)),
                      " ".join((r.order.stated_total or "-").split()), r.order.currency or "-", r.extractor, r.status, ", ".join(rules) or "-"))
     widths = [max(len(row[i]) for row in rows) for i in range(len(COLUMNS))]
     return "\n".join("  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows)

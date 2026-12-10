@@ -21,21 +21,40 @@ class Extractor(Protocol):
 
 
 _F = re.I
-# Header fields are matched one physical line at a time and capture a complete token (or the rest of the
-# line), never a prefix: "C-1001-EXT" is read as "C-1001-EXT", not "C-1001".
+# Bound supported physical lines before matching; longer lines are held for review by evidence.locate.
+MAX_LINE_LENGTH = 4096
 HEADERS = {
-    "order_id": re.compile(r"^\s*(?:PO|P\.O\.|Purchase\s+order|Order)\s*(?:number|no\.?|#)?\s*[:#]\s*(\S+)", _F),
-    "customer_id": re.compile(r"^\s*customer\s*(?:no\.?|number|id|#)\s*[:#]?\s*(\S+)", _F),
+    "order_id": re.compile(r"^\s*(?:PO|P\.O\.|Purchase\s+order|Order)\s*(?:number|no\.?|#)?\s*[:#]\s*(.+?)\s*$", _F),
+    "customer_id": re.compile(r"^\s*customer\s*(?:no\b\.?|number\b|id\b|#)\s*[:#]?\s*(.+?)\s*$", _F),
     "order_date": re.compile(r"^\s*order\s+date\s*:\s*(.+?)\s*$", _F),
     "delivery_date": re.compile(r"^\s*(?:requested\s+delivery(?:\s+date)?|deliver(?:y)?\s+(?:by|date))\s*:\s*(.+?)\s*$", _F),
-    "currency": re.compile(r"^\s*currency\s*:\s*(\S+)", _F),
+    "currency": re.compile(r"^\s*currency\s*:\s*(.+?)\s*$", _F),
     # amounts: the complete rest of the line (sign, junk, currency marker included) so validation sees it all
-    "stated_total": re.compile(r"^\s*(?:grand\s+|order\s+)?total\b(?:\s*\([^)\n]*\))?\s*:?[ \t]*(.+?)\s*$", _F),
+    "stated_total": re.compile(r"^\s*(?:grand\s+|order\s+)?total\b(?:\s*\([^)\n]*\))?\s*(?::\s*|(?=[+-]?\d|[A-Z]{3}\s+[+-]?\d))(.+?)\s*$", _F),
 }
-# "2 x NTR-1002  Nitrile gloves  @ 8.90 EUR"
-LINE_QTY_FIRST = re.compile(r"^\s*(?P<qty>[+-]?\d\S*?)\s*(?:x|pcs?)\s+(?P<sku>\S+)\s+(?P<desc>.*?)\s*@[ \t]*(?P<price>.+?)\s*$", _F)
-# "BLT-0816   Hex bolt M8x16   500   0.12   60.00"  (qty, unit price, printed line amount)
-LINE_TABLE = re.compile(r"^\s*(?P<sku>[A-Z]{2,5}-\d{2,6})\s+(?P<desc>.+?)\s+(?P<qty>\S+)\s+(?P<price>\S+)\s+(?P<amount>\S+)\s*$")
+# Split off price/table columns before matching the short item prefix.
+LINE_QTY_PREFIX = re.compile(r"^(?P<qty>[+-]?\d\S*?)\s*(?:x|pcs?)\s+(?P<sku>\S+)(?:\s+(?P<desc>.*))?$", _F)
+TABLE_SKU = re.compile(r"[A-Z]{2,5}-\d{2,6}")
+ITEM_CANDIDATE = re.compile(r"^(?:[+-]?\d\S*?\s*(?:x|pcs?)\s+\S+|[A-Z]{2,5}-\d{2,6}(?:\s|$))", _F)
+
+
+def parse_item(line: str) -> ExtractedLine | None:
+    """Read the supported quantity-first or SKU-first table layout in linear time."""
+    line = line.strip()
+    if len(line) > MAX_LINE_LENGTH:
+        return None
+    if "@" in line:
+        left, price = line.rsplit("@", 1)
+        if m := LINE_QTY_PREFIX.fullmatch(left.strip()):
+            return ExtractedLine(sku=m["sku"], description=m["desc"], quantity=m["qty"],
+                                 unit_price=price, line_amount=None)
+    columns = line.rsplit(None, 3)
+    if len(columns) == 4:
+        label = columns[0].split(None, 1)
+        if len(label) == 2 and TABLE_SKU.fullmatch(label[0]):
+            return ExtractedLine(sku=label[0], description=label[1], quantity=columns[1],
+                                 unit_price=columns[2], line_amount=columns[3])
+    return None
 
 
 def _unquoted(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
@@ -46,9 +65,15 @@ def header_hits(lines: list[tuple[int, str]]) -> dict[str, list[tuple[int, str, 
     """field -> [(line number, captured value, source line)] for every labelled header line."""
     hits: dict[str, list] = {f: [] for f in HEADERS}
     for n, ln in _unquoted(lines):
+        ln = ln.strip()
+        if len(ln) > MAX_LINE_LENGTH:
+            continue
         for f, rx in HEADERS.items():
             if m := rx.match(ln):
-                hits[f].append((n, m.group(1).strip(), ln.strip()))
+                value = m.group(1).strip()
+                if f == "order_id":
+                    value = re.sub(r"\s{2,}Page \d+ of \d+$", "", value, flags=_F)
+                hits[f].append((n, value, ln))
     return hits
 
 
@@ -67,9 +92,7 @@ class RuleExtractor:
     def extract(self, text: str) -> ExtractedOrder:
         lines = physical_lines(text)
         first = {f: h[0][1] if h else None for f, h in header_hits(lines).items()}
-        items = [ExtractedLine(sku=m["sku"], description=m["desc"], quantity=m["qty"], unit_price=m["price"],
-                               line_amount=m.groupdict().get("amount"))
-                 for _, ln in _unquoted(lines) for rx in (LINE_QTY_FIRST, LINE_TABLE) if (m := rx.match(ln))]
+        items = [item for _, ln in _unquoted(lines) if (item := parse_item(ln)) is not None]
         # Order currency: an explicit "Currency:" field, else the marker on the stated total. Never guessed
         # from the first currency code in the text; per-amount markers are checked against it in validation.
         first["currency"] = first["currency"] or parse_money(first["stated_total"])[1]

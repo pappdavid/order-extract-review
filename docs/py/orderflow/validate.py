@@ -29,9 +29,12 @@ def load_customers(path: Path = DEFAULT_CUSTOMERS) -> dict[str, str]:
     customers: dict[str, str] = {}
     try:
         with open(path, newline="", encoding="utf-8") as fh:
-            reader = csv.DictReader(fh)
-            if not {"customer_id", "name"} <= set(reader.fieldnames or []):
+            reader = csv.DictReader(fh, strict=True)
+            fieldnames = reader.fieldnames or []
+            if not {"customer_id", "name"} <= set(fieldnames):
                 raise ValueError(f"{path}: master data needs the columns customer_id and name")
+            if len(fieldnames) != len(set(fieldnames)):
+                raise ValueError(f"{path}: master data has duplicate column names")
             for row in reader:
                 cid, name = (row.get("customer_id") or "").strip(), (row.get("name") or "").strip()
                 if not cid or not name or None in row:
@@ -74,7 +77,9 @@ def parse_money(raw: str | None) -> tuple[Decimal | None, str | None]:
             return None, None
         num = num.replace(seps[0], "")
     value = Decimal(num)
-    if abs(value) > MAX_AMOUNT or -value.as_tuple().exponent > MAX_DECIMALS:
+    exponent = value.as_tuple().exponent
+    assert isinstance(exponent, int)  # MONEY_RE admits only finite decimal values.
+    if abs(value) > MAX_AMOUNT or -exponent > MAX_DECIMALS:
         return None, None
     return value, m["pre"] or m["post"]
 
@@ -112,10 +117,12 @@ def validate(order: ExtractedOrder, refs: dict[str, str], customers: dict[str, s
     dates: dict[str, date] = {}
     for f in ("order_date", "delivery_date"):
         raw = getattr(order, f)
-        if raw and (d := parse_date(raw)) is None:
-            fail("date_valid", f, f"cannot read date {raw!r}")
-        elif raw:
-            dates[f] = d
+        if raw:
+            parsed_date = parse_date(raw)
+            if parsed_date is None:
+                fail("date_valid", f, f"cannot read date {raw!r}")
+            else:
+                dates[f] = parsed_date
     if len(dates) == 2 and dates["delivery_date"] < dates["order_date"]:
         fail("delivery_after_order", "delivery_date", f"delivery {dates['delivery_date']} is before order date {dates['order_date']}")
 
@@ -162,6 +169,7 @@ def validate(order: ExtractedOrder, refs: dict[str, str], customers: dict[str, s
 
     if issues:
         return None, issues
+    assert order.order_id is not None and order.customer_id is not None and cur is not None
     try:
         return OrderRecord(order_id=order.order_id, customer_id=order.customer_id, customer_name=customers[order.customer_id],
                            order_date=dates["order_date"], delivery_date=dates.get("delivery_date"), currency=cur,

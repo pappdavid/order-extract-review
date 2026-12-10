@@ -8,8 +8,10 @@ quietly producing an order the document does not support. It is also where free-
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 from .models import ExtractedOrder, Issue
+from .extractors import ITEM_CANDIDATE, MAX_LINE_LENGTH, header_hits, parse_item
 
 HEADER_FIELDS = ("order_id", "customer_id", "order_date", "delivery_date", "currency", "stated_total")
 LINE_FIELDS = ("sku", "description", "quantity", "unit_price", "line_amount")  # text fields first
@@ -23,9 +25,17 @@ def _norm(s: str) -> str:
     return " ".join(s.split())
 
 
+def _amount_tokens(line: str, taken: list[tuple[int, int]]) -> Iterator[re.Match[str]]:
+    """Tokenize remaining spans so a description suffix cannot become a currency prefix."""
+    start = 0
+    for a, b in sorted(taken) + [(len(line), len(line))]:
+        yield from AMOUNT_TOKEN.finditer(line, start, a)
+        start = b
+
+
 def _spans(line: str, field: str, value: str, taken: list[tuple[int, int]]) -> list[tuple[int, int]]:
     if field in AMOUNT_FIELDS:
-        found = [m.span() for m in AMOUNT_TOKEN.finditer(line) if _norm(m.group()) == _norm(value)]
+        found = [m.span() for m in _amount_tokens(line, taken) if _norm(m.group()) == _norm(value)]
     else:
         found = [m.span() for m in re.finditer(_EDGE_BEFORE + re.escape(value) + _EDGE_AFTER, line)]
     return [s for s in found if not any(a < s[1] and s[0] < b for a, b in taken)]
@@ -36,8 +46,20 @@ def locate(order: ExtractedOrder, lines: list[tuple[int, str]]) -> tuple[dict[st
     numbered = [(n, ln.strip()) for n, ln in lines if ln.strip() and not ln.lstrip().startswith(">")]
     refs: dict[str, str] = {}
     issues: list[Issue] = []
+    oversized = [(n, ln) for n, ln in numbered if len(ln) > MAX_LINE_LENGTH]
+    for n, ln in oversized:
+        issues.append(Issue(rule="source_line_too_long", field="document",
+                            message=f"source line exceeds {MAX_LINE_LENGTH} characters; unsupported layout",
+                            snippet=f"line {n}: {ln[:240]}"))
+    numbered = [(n, ln) for n, ln in numbered if len(ln) <= MAX_LINE_LENGTH]
+    labelled = header_hits(numbered)
     for f in HEADER_FIELDS:
         value = getattr(order, f)
+        for n, expected, ln in labelled[f]:
+            if value is None or _norm(value) != _norm(expected):
+                issues.append(Issue(rule="header_value_mismatch", field=f,
+                                    message=f"extracted {value!r} does not match the complete labelled value {expected!r}",
+                                    snippet=f"line {n}: {ln}"))
         if value is None:
             continue
         hits = [(n, ln) for n, ln in numbered if _spans(ln, f, value, [])]
@@ -61,12 +83,21 @@ def locate(order: ExtractedOrder, lines: list[tuple[int, str]]) -> tuple[dict[st
             else:
                 used.add(n)
                 refs[f"lines[{i}]"] = f"line {n}: {ln}"
-                unmapped = [m.group() for m in AMOUNT_TOKEN.finditer(ln) if not any(a <= m.start() and m.end() <= b for a, b in taken)]
-                if unmapped:
+                unmapped = [m.group() for m in _amount_tokens(ln, taken)]
+                source_item = parse_item(ln)
+                misplaced = [f for f in ("quantity", "unit_price", "line_amount")
+                             if source_item is not None and getattr(source_item, f) is not None
+                             and _norm(getattr(source_item, f)) != _norm(getattr(item, f) or "")]
+                if unmapped or misplaced:
                     issues.append(Issue(rule="unmapped_source_value", field=f"lines[{i}]", snippet=refs[f"lines[{i}]"],
-                                        message=f"source line has value(s) no extracted field accounts for: {unmapped}"))
+                                        message=f"source values not mapped to their numeric fields: {unmapped or misplaced}"))
                 break
         else:
             issues.append(Issue(rule="unsupported_by_source", field=f"lines[{i}]",
                                 message=f"no single source line contains all of {[v for _, v in values]} as complete values", snippet=NO_SOURCE))
+    for n, ln in numbered:
+        if n not in used and ITEM_CANDIDATE.match(ln):
+            issues.append(Issue(rule="unmapped_source_line", field="lines",
+                                message="item-like source line was not extracted; check its layout and values",
+                                snippet=f"line {n}: {ln}"))
     return refs, issues

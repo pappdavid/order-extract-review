@@ -152,11 +152,12 @@ def parse_xml(text: str, source: str) -> Document:
         return error(f"root element is <{root.tag}>, expected <PurchaseOrder>")
     if sorted(c.tag for c in root) != ["Header", "Lines"]:
         return error("<PurchaseOrder> must contain exactly one <Header> and one <Lines>")
-    lines_el = root.find("Lines")
+    lines_el, header_el = root.find("Lines"), root.find("Header")
+    assert lines_el is not None and header_el is not None
     if any(c.tag != "Line" for c in lines_el) or len(lines_el) != len(list(root.iter("Line"))):
         return error("<Line> elements must sit directly under <Lines>, and <Lines> may contain nothing else")
     try:
-        header, refs = _xml_fields(root.find("Header"), XML_HEADER, "Header")
+        header, refs = _xml_fields(header_el, XML_HEADER, "Header")
         items = []
         for i, ln in enumerate(lines_el, 1):
             values, _ = _xml_fields(ln, XML_LINE, f"Lines/Line[{i}]")
