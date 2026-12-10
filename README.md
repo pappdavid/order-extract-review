@@ -2,11 +2,9 @@
 
 Live demo: https://pappdavid.github.io/order-extract-review/
 
-Portfolio/profile listings and application citations are pending and maintained outside this repository. This repository does not establish that any current CV or application cites the project.
-
 Personal demo, built Dec 2026. Not a product. No real customers, orders or companies are involved: every sample document and master-data row is fictional.
 
-A small Python 3.12 pipeline that turns messy incoming order documents (an email, an ERP CSV export, an XML order, text extracted from a PDF) into validated JSON records for an ERP import. Anything that fails a rule goes to a human review queue instead, with the failing rule and the located source text: a CSV line number, an XML element path, or a line number in the text document.
+A Python 3.12 pipeline that turns incoming order documents (an email, an ERP CSV export, an XML order, or text extracted from a PDF) into validated JSON records for ERP import. Records that fail a rule are written to `exceptions.json` with the failing rule and its source location. The browser demo displays those exceptions in an in-browser review queue and does not send notifications or assign reviewers.
 
 ```
 file -> parse -> injection guard -> extract -> source evidence -> validate -> records.json     (accepted)
@@ -31,7 +29,7 @@ The build script copies the unmodified `orderflow` Python files and customer CSV
 
 To repeat the browser checks with Playwright available, serve `docs/` as above and run `node scripts/check_demo.cjs` (requires the `playwright` Node package and its Chromium browser). This checks all samples, edited input, audit regressions on desktop and mobile, repository navigation, malformed XML, offline reruns, mobile width and console errors, and refreshes the screenshots.
 
-For GitHub Pages, select **Deploy from a branch → default branch → /docs** in the repository's Pages settings. No build service is required; `docs/.nojekyll` preserves the Python package files. Publishing and repository settings are managed separately from this local commit.
+The public demo is served from `docs/` on GitHub Pages. `docs/.nojekyll` preserves the Python package files.
 
 ## Run it
 
