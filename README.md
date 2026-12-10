@@ -1,5 +1,7 @@
 # order-extract-review
 
+Live demo: https://pappdavid.github.io/order-extract-review/
+
 Personal demo, built Dec 2026. Not a product. No real customers, orders or companies are involved: every sample document and master-data row is fictional.
 
 A small Python 3.12 pipeline that turns messy incoming order documents (an email, an ERP CSV export, an XML order, text extracted from a PDF) into validated JSON records for an ERP import. Anything that fails a rule goes to a human review queue instead, with the failing rule and the located source text: a CSV line number, an XML element path, or a line number in the text document.
@@ -8,6 +10,26 @@ A small Python 3.12 pipeline that turns messy incoming order documents (an email
 file -> parse -> injection guard -> extract -> source evidence -> validate -> records.json     (accepted)
                                                                            -> exceptions.json  (review queue)
 ```
+
+## Browser demo
+
+Pick a synthetic email, CSV, XML or PDF-text sample, edit it or paste your own input, and run the real rule pipeline in the browser. The demo displays accepted record JSON and review issues with source snippets. No LLM, API key, backend or input upload. The rule extractor supports the layouts shown in the samples; PDF input is already-extracted text, not an uploaded PDF.
+
+![Live browser demo showing accepted records and review issues](docs/screenshot.png)
+
+### Rebuild the demo
+
+```bash
+python3 scripts/build_demo.py
+python3 -m http.server 8793 --directory docs
+# Open http://localhost:8793
+```
+
+The build script copies the unmodified `orderflow` Python files and customer CSV into `docs/py/`, and embeds the four samples in `docs/bundle.json`. Rebuild after changing the package or samples and commit the generated files. All site assets use relative paths. The only external runtime dependency is Pyodide **0.27.7**, loaded from `https://cdn.jsdelivr.net/pyodide/v0.27.7/full/`, with its bundled Pydantic **2.10.5**. Internet is required for the initial download; after the ready indicator appears, all samples and Python code are in memory and reruns work offline in that tab. A fresh load still needs internet. Inputs and results are held in browser memory and are lost on reload.
+
+To repeat the browser checks with Playwright available, serve `docs/` as above and run `node scripts/check_demo.cjs` (requires the `playwright` Node package and its Chromium browser). This checks all samples, edited input, malformed XML, offline reruns, mobile width and console errors, and refreshes the screenshots.
+
+For GitHub Pages, select **Deploy from a branch → default branch → /docs** in the repository's Pages settings. No build service is required; `docs/.nojekyll` preserves the Python package files. Publishing and repository settings are managed separately from this local commit.
 
 ## Run it
 
@@ -88,7 +110,7 @@ The pipeline adds `prompt_injection`, `unsupported_by_source`, `unmapped_source_
 
 - **Real:** parsing, the rule-based extractor, source evidence, all validation rules, the injection guard, the output files and the CLI. These are what the test suite exercises.
 - **Implemented but never run against a live API:** the LLM extractor. I did not call a real model while building this demo. Tests use a synthetic, hand-written fixture in the shape of a chat-completions response (`tests/fixtures/synthetic_llm_email_response.json`), plus stub transports and a stubbed `urlopen`. They check the outgoing request and the handling of truncated, filtered, refused, incomplete or invented responses and transport errors. They say nothing about how accurately any real model extracts these documents.
-- **Stand-ins:** the "PDF" is a `.txt` file of already-extracted text; there is no PDF or OCR step. The master data is a three-row CSV. The review queue is a JSON file, not a UI.
+- **Stand-ins:** the "PDF" is a `.txt` file of already-extracted text; there is no PDF or OCR step. The master data is a three-row CSV. The CLI review queue is a JSON file; the browser demo displays those same issues in a UI.
 - Tests block socket connections and clear `OPENAI_API_KEY`, `OPENAI_MODEL` and `OPENAI_BASE_URL`, so they run offline regardless of your environment.
 
 ## Limitations
