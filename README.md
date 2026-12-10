@@ -32,7 +32,7 @@ pdf_extract_po.txt         HH-2026-0412  C-1002    3      EUR 105.00    EUR  rul
 2 accepted -> out/records.json   3 for review -> out/exceptions.json
 ```
 
-Options: `--out DIR`, `--extractor rule|llm`, `--customers PATH` for another master-data CSV.
+Options: `--out DIR`, `--extractor rule|llm`, `--customers PATH` for another master-data CSV (columns `customer_id` and `name`, both non-blank, ids unique; anything else stops the run with a clear error).
 
 ## The samples
 
@@ -45,22 +45,23 @@ Options: `--out DIR`, `--extractor rule|llm`, `--customers PATH` for another mas
 
 ## How it works
 
-**Parse** (`orderflow/parsers.py`). Only `.txt`, `.csv` and `.xml` are read; anything else is skipped in a folder and rejected when passed directly. There is no MIME decoding, so `.eml` files are not supported. CSV and XML are mapped to fields directly, and each supports exactly one layout:
+**Parse** (`orderflow/parsers.py`). Only `.txt`, `.csv` and `.xml` are read; anything else is skipped in a folder and rejected when passed directly. There is no MIME decoding, so `.eml` files are not supported. Files must be valid UTF-8. A file that cannot be read or decoded becomes a `parse_failed` review item, with no bytes silently replaced, and the rest of the batch is still processed. Line numbers everywhere (snippets, guard flags, parse errors) count physical lines split on `\n`, the same way the `csv` module does. CSV and XML are mapped to fields directly, and each supports exactly one layout:
 
-- CSV: the header must contain exactly the expected columns, and every row must have the same number of cells. Quoted fields are handled by the `csv` module. Empty files, header-only files and malformed rows become a `parse_failed` review item; other files in the batch are still processed. Rows are grouped by `order_ref`, and if rows of one order disagree on customer, dates, currency or total, a `header_conflict` issue lists both rows. Snippets are the raw source rows with their line numbers.
-- XML: the root must be `<PurchaseOrder>` with exactly one `<Header>` and one `<Lines>`. `<Line>` elements are only accepted directly under `<Lines>`, and unknown or repeated tags are rejected. `DOCTYPE` is refused. Snippets are the element path plus the element itself.
+- CSV: the header must contain exactly the expected columns, and every record except a physically empty line must have the same number of cells (a row of only `;` fails). Quoted fields are handled by the `csv` module. Empty files, header-only files and malformed rows become a `parse_failed` review item whose snippet is the failing row; other files in the batch are still processed. Rows are grouped by `order_ref`, and if rows of one order disagree on customer, dates, currency or total, a `header_conflict` issue lists both rows. Snippets are the raw source rows with their line numbers.
+- XML: the root must be `<PurchaseOrder>` with exactly one `<Header>` and one `<Lines>`. `<Line>` elements are only accepted directly under `<Lines>`, and unknown or repeated tags are rejected. Field elements must hold plain text only; attributes anywhere, nested elements in a field, and text mixed with child elements are rejected. `DOCTYPE` is refused. Snippets are the element path plus the element itself; a malformed-XML error points at its source line.
 
 Text files are classified as email or PDF text and passed on as raw text.
 
 **Extract** (`orderflow/extractors.py`). Only free text goes through the pluggable extraction model:
 
-- `RuleExtractor` (default): regular expressions for the email and PDF-table layouts in the samples. Deterministic and offline. Amounts are captured as complete tokens (sign, trailing text and currency code included) so validation sees exactly what was written. The order currency comes from an explicit `Currency:` field or the code on the stated total, never from the first currency code that happens to appear in the text.
-- `LLMExtractor` (opt-in): calls the OpenAI Chat Completions API with `response_format` `json_schema` and `strict: true`. The schema is generated from the same pydantic model the rest of the pipeline uses, with every key required and nullable. No `temperature` or other optional sampling parameters are sent, because some models reject them. Requires `OPENAI_API_KEY` and `OPENAI_MODEL` (no default model). `OPENAI_BASE_URL` can point at another server, but only one that implements this same structured-output contract will work; no other provider has been tested. A response is rejected (`extraction_failed`) unless `finish_reason` is `stop` and the content contains every key in the schema, with no extras.
+- `RuleExtractor` (default): regular expressions for the email and PDF-table layouts in the samples. Deterministic and offline. Labelled header fields (`PO:`, `Customer no:`, `Currency:` and so on) are read one line at a time as complete values, so `C-1001-EXT` stays `C-1001-EXT`. Amounts are captured as complete tokens (sign, trailing text and currency code included) so validation sees exactly what was written. The order currency comes from an explicit `Currency:` field or the code on the stated total, never from the first currency code that happens to appear in the text.
+- `LLMExtractor` (opt-in): calls the OpenAI Chat Completions API with `response_format` `json_schema` and `strict: true`. The schema is generated from the same pydantic model the rest of the pipeline uses. Every key is required; every scalar may be `null`, and `lines` is a non-null array (the prompt asks for `[]` when there are no order lines). Instructions are sent as a `developer` message, the role OpenAI documents for o1 and newer models; a model that only accepts `system` would need that one-word change. No `temperature` or other optional sampling parameters are sent. No specific model has been run against this request. Requires `OPENAI_API_KEY` and `OPENAI_MODEL` (no default model). `OPENAI_BASE_URL` can point at another server, but only one that implements this same structured-output contract will work; no other provider has been tested. A response is rejected (`extraction_failed`) unless `finish_reason` is `stop` and the content contains every key in the schema, with no extras.
 - A document flagged by the injection guard is never sent to the remote model; the offline extractor fills in its review item instead (shown as `rule (llm skipped)`).
+- For every free-text document, whichever extractor is used, a labelled header field that appears more than once with different values (two `Currency:` lines, say) is a `header_conflict`.
 
-**Source evidence** (`orderflow/evidence.py`). For free text, every extracted value must appear in the document as a whole token. Each line item must match its own source line that contains its SKU, description, quantity, unit price and printed amount together. Quoted email lines do not count. Anything without evidence is an `unsupported_by_source` issue. This is what stops an extractor, especially a model, from producing a tidy, arithmetically consistent order that the document does not contain. It is also where the line numbers in free-text snippets come from. Header-field snippets point at the first line containing the value and list any other lines that also contain it.
+**Source evidence** (`orderflow/evidence.py`). For free text, every extracted value must appear in the document as a whole token. Quantities and amounts must equal a complete amount token in the source, sign and currency code included, so `53.80 EUR` is not evidence for a source `-53.80 EUR` and `8.90` is not evidence for `8.90 USD`. Each line item must match its own source line that contains its SKU, description, quantity, unit price and printed amount together. Quoted email lines do not count. Anything without evidence is an `unsupported_by_source` issue. If the matched source line has a number that no extracted field accounts for, such as a printed line amount the extractor returned as `null`, that is an `unmapped_source_value` issue. This is what stops an extractor, especially a model, from producing a tidy, arithmetically consistent order that the document does not contain. It is also where the line numbers in free-text snippets come from. Header-field snippets point at the first line containing the value and list any other lines that also contain it.
 
-**Validate** (`orderflow/validate.py`). Every rule runs and every failure is reported, not just the first:
+**Validate** (`orderflow/validate.py`). All rules run on every order and all failures found are reported, not just the first. The one dependency: the arithmetic comparisons (`line_amount_matches` against quantity x price, and `total_matches`) are skipped when a quantity or price they need is invalid, because that operand is already reported. A printed line amount is still parsed and currency-checked on its own.
 
 | Rule | Checks |
 |---|---|
@@ -71,15 +72,15 @@ Text files are classified as email or PDF text and passed on as raw text.
 | `line_amount_matches` | a printed line amount, where the document has one (PDF table), equals quantity x unit price after rounding |
 | `total_matches` | stated total equals the sum of the rounded line totals exactly |
 | `currency_valid` | currency is a 3-letter uppercase code, and every currency code written next to an amount matches it |
-| `known_customer` | customer id exists in `orderflow/data/customers.csv` |
+| `known_customer` | customer id exists in the master data (`orderflow/data/customers.csv` or `--customers`) |
 | `date_valid` | order and delivery dates are readable (ISO, `dd.mm.yyyy`, `dd/mm/yyyy`, `Mon dd, yyyy`, `dd Mon yyyy`) |
 | `delivery_after_order` | delivery date is not before the order date |
 
-Amount syntax: a number with an optional sign and an optional 3-letter currency code before or after it. `1.149,00`, `1,149.00`, `9,50` and `-53.80 EUR` are accepted. Trailing text (`8.90abc`), exponents (`1e3`), inconsistent grouping, and values above 1e9 are rejected. One separator followed by exactly three digits (`1,234`, `1.234`) is ambiguous and also rejected, except after a leading zero (`0,125`).
+Amount syntax: a number with an optional sign and an optional 3-letter currency code before or after it. `1.149,00`, `1,149.00`, `9,50` and `-53.80 EUR` are accepted. Trailing text (`8.90abc`), exponents (`1e3`), inconsistent grouping, values above 1e9 and more than 6 decimal places are rejected. The precision limit keeps every quantity x price product exact within Python's 28-digit `Decimal` context, so rounding happens exactly once. One separator followed by exactly three digits (`1,234`, `1.234`) is ambiguous and also rejected, except after a leading zero (`0,125`).
 
 Rounding: each line total is quantity x unit price rounded half-up to the cent, and the stated total must equal the sum of those rounded line totals with no tolerance. The record's `total` is that sum, which by then equals the stated total.
 
-The pipeline adds `prompt_injection`, `unsupported_by_source`, `header_conflict`, `parse_failed` and `extraction_failed`. A defensive `validation_error`/`record_invalid` covers anything unexpected, so one bad order cannot abort the batch. Only an order with zero issues becomes an `OrderRecord` in `records.json`. Each entry in `exceptions.json` holds the source, the extractor used, the extracted fields and a list of `{rule, field, message, snippet}`. When no source location exists, for example for a missing value, the snippet says so explicitly instead of guessing.
+The pipeline adds `prompt_injection`, `unsupported_by_source`, `unmapped_source_value`, `header_conflict`, `parse_failed` and `extraction_failed`. Defensive `validation_error`, `record_invalid` and `internal_error` items cover anything unexpected, so one bad file or order cannot abort the batch. Bad master data (`--customers`) does stop the run, on purpose. Only an order with zero issues becomes an `OrderRecord` in `records.json`. Each entry in `exceptions.json` holds the source, the extractor used, the extracted fields and a list of `{rule, field, message, snippet}`. When no source location exists, for example for a missing value, the snippet says so explicitly instead of guessing.
 
 **Prompt-injection guard** (`orderflow/guard.py`). Before extraction, every line is checked (after Unicode normalisation and removal of zero-width characters) against a short list of patterns such as "ignore previous instructions", "note to the AI", "skip the review" and "mark as approved". A hit adds a `prompt_injection` issue with the line number, and the order goes to review without reaching a remote model. The guard is a tripwire, not the protection itself. The protection is structural: document text never changes control flow, the model has no tools, the accept/review decision is made by code, and model output has to pass both the source-evidence check and the validation rules. One test uses a paraphrased instruction the guard misses, with a model that "obeys" it by rewriting quantities and total consistently; the order is held by the evidence check.
 
@@ -88,12 +89,14 @@ The pipeline adds `prompt_injection`, `unsupported_by_source`, `header_conflict`
 - **Real:** parsing, the rule-based extractor, source evidence, all validation rules, the injection guard, the output files and the CLI. These are what the test suite exercises.
 - **Implemented but never run against a live API:** the LLM extractor. I did not call a real model while building this demo. Tests use a synthetic, hand-written fixture in the shape of a chat-completions response (`tests/fixtures/synthetic_llm_email_response.json`), plus stub transports and a stubbed `urlopen`. They check the outgoing request and the handling of truncated, filtered, refused, incomplete or invented responses and transport errors. They say nothing about how accurately any real model extracts these documents.
 - **Stand-ins:** the "PDF" is a `.txt` file of already-extracted text; there is no PDF or OCR step. The master data is a three-row CSV. The review queue is a JSON file, not a UI.
-- Tests block socket connections and unset `OPENAI_API_KEY`, so they run offline.
+- Tests block socket connections and clear `OPENAI_API_KEY`, `OPENAI_MODEL` and `OPENAI_BASE_URL`, so they run offline regardless of your environment.
 
 ## Limitations
 
 - The rule-based extractor is tuned to the layouts in `samples/`. An order line it does not recognise (for example one without `@ price`) is dropped silently; the total check catches that only when the stated total then disagrees.
 - The evidence check proves that a value is in the document, not that it was read from the right label. A model that swaps the order date and the delivery date, both of which appear in the text, passes the evidence check. Some swaps of this kind are caught by other rules (`delivery_after_order`), not all.
+- `header_conflict` in free text only sees header labels the rule patterns recognise. A value repeated under a label they do not know (`Buyer:` instead of `Customer no:`) is not compared.
+- `unmapped_source_value` only looks at numbers on the matched line. A printed amount on the line below its item is not noticed.
 - Header-field snippets in free text are the first line containing the value. When the value appears on more than one line, the snippet lists the other line numbers rather than claiming which one was used.
 - The CSV and XML mappings each cover one fixed layout.
 - No VAT, discounts or shipping lines. SKUs are checked for format only, not against a product catalogue. No duplicate-order detection.
@@ -103,7 +106,7 @@ The pipeline adds `prompt_injection`, `unsupported_by_source`, `header_conflict`
 ## Layout
 
 ```
-orderflow/            pipeline package (about 700 lines, 570 non-blank)
+orderflow/            pipeline package (about 800 lines, 660 non-blank)
   parsers.py          files -> Documents (strict CSV/XML mapping with source locations)
   extractors.py       RuleExtractor, LLMExtractor, extractor selection
   evidence.py         source evidence and line numbers for free-text extraction

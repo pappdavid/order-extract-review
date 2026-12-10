@@ -12,8 +12,9 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
-    """Tests must never reach the network or pick up a real API key."""
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    """Tests must never reach the network or pick up real LLM configuration."""
+    for var in ("OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_BASE_URL"):
+        monkeypatch.delenv(var, raising=False)
 
     def blocked(*args, **kwargs):
         raise RuntimeError("network access is disabled in tests")

@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 from .models import Issue
+from .parsers import physical_lines
 
 PATTERNS = [
     r"\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|rules?|prompts?|guidelines)\b",
@@ -21,10 +22,10 @@ _RE = [re.compile(p, re.I) for p in PATTERNS]
 _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿"))
 
 
-def scan_for_injection(text: str) -> list[Issue]:
-    """Return one prompt_injection issue per suspicious line."""
+def scan_for_injection(source: str | list[tuple[int, str]]) -> list[Issue]:
+    """Return one prompt_injection issue per suspicious line. Takes text or (original line number, line) pairs."""
     issues = []
-    for n, line in enumerate(text.splitlines(), 1):
+    for n, line in physical_lines(source) if isinstance(source, str) else source:
         norm = unicodedata.normalize("NFKC", line).translate(_ZERO_WIDTH)
         hits = [r.pattern for r in _RE if r.search(norm)]
         if hits:

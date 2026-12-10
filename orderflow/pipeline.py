@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from .extractors import Extractor, RuleExtractor
+from .extractors import Extractor, RuleExtractor, header_conflicts
 from .evidence import locate
 from .guard import scan_for_injection
 from .models import ExtractedOrder, Issue, OrderRecord
@@ -30,9 +30,10 @@ class Result:
 
 def process_document(doc: Document, extractor: Extractor, customers: dict[str, str]) -> Result:
     if doc.error:
-        issue = Issue(rule="parse_failed", field="document", message=doc.error, snippet=doc.text[:240])
+        issue = Issue(rule="parse_failed", field="document", message=doc.error,
+                      snippet=doc.error_at or "(no single source line for this error)")
         return Result(doc.source, doc.kind, "none", ExtractedOrder.empty(), [issue], None)
-    flags = scan_for_injection(doc.text)  # decided by code, before any model sees the text
+    flags = scan_for_injection(doc.lines())  # decided by code, before any model sees the text
     if doc.structured is not None:
         order, used, refs, issues = doc.structured, "structured", doc.refs, list(doc.issues)
     else:
@@ -46,7 +47,8 @@ def process_document(doc: Document, extractor: Extractor, customers: dict[str, s
             issue = Issue(rule="extraction_failed", field="document", message=f"{type(exc).__name__}: {exc}",
                           snippet=doc.text[:240])
             return Result(doc.source, doc.kind, extractor.name, ExtractedOrder.empty(), flags + [issue], None)
-        refs, issues = locate(order, doc.text)
+        refs, issues = locate(order, doc.lines())
+        issues = header_conflicts(doc.lines()) + issues
     try:
         record, rule_issues = validate(order, refs, customers, doc.source)
     except Exception as exc:  # defensive: a bad document must not abort the batch
@@ -59,7 +61,16 @@ def process_document(doc: Document, extractor: Extractor, customers: dict[str, s
 def process_path(path: Path, extractor: Extractor | None = None, customers: dict[str, str] | None = None) -> list[Result]:
     extractor = extractor or RuleExtractor()
     customers = customers if customers is not None else load_customers()
-    return [process_document(d, extractor, customers) for d in load_documents(Path(path))]
+    return [_isolated(d, extractor, customers) for d in load_documents(Path(path))]
+
+
+def _isolated(doc: Document, extractor: Extractor, customers: dict[str, str]) -> Result:
+    """Last-resort per-document isolation: an unexpected error becomes a review item, not a failed batch."""
+    try:
+        return process_document(doc, extractor, customers)
+    except Exception as exc:
+        issue = Issue(rule="internal_error", field="document", message=f"{type(exc).__name__}: {exc}", snippet="(not located)")
+        return Result(doc.source, doc.kind, "none", ExtractedOrder.empty(), [issue], None)
 
 
 def write_outputs(results: list[Result], out_dir: Path) -> tuple[Path, Path]:

@@ -17,7 +17,7 @@ DEFAULT_CUSTOMERS = Path(__file__).parent / "data" / "customers.csv"
 SKU_RE = re.compile(SKU_PATTERN)
 DATE_FORMATS = ("%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y", "%Y/%m/%d", "%b %d, %Y", "%d %b %Y")
 CENT = Decimal("0.01")
-MAX_AMOUNT, MAX_QTY = Decimal("1e9"), 1_000_000
+MAX_AMOUNT, MAX_QTY, MAX_DECIMALS = Decimal("1e9"), 1_000_000, 6  # keeps qty x price exact in Decimal's 28 digits
 MONEY_RE = re.compile(r"(?:(?P<pre>[A-Z]{3})\s*)?(?P<num>[+-]?\d(?:[\d.,]*\d)?)(?:\s*(?P<post>[A-Z]{3}))?")
 NO_REF = "(no source line: value missing or not located)"
 RULES = ("required_field", "sku_format", "quantity_positive", "price_valid", "line_amount_matches",
@@ -25,8 +25,25 @@ RULES = ("required_field", "sku_format", "quantity_positive", "price_valid", "li
 
 
 def load_customers(path: Path = DEFAULT_CUSTOMERS) -> dict[str, str]:
-    with open(path, newline="", encoding="utf-8") as fh:
-        return {row["customer_id"].strip(): row["name"].strip() for row in csv.DictReader(fh)}
+    """Master data: columns customer_id and name, both non-blank, ids unique. Raises ValueError otherwise."""
+    customers: dict[str, str] = {}
+    try:
+        with open(path, newline="", encoding="utf-8") as fh:
+            reader = csv.DictReader(fh)
+            if not {"customer_id", "name"} <= set(reader.fieldnames or []):
+                raise ValueError(f"{path}: master data needs the columns customer_id and name")
+            for row in reader:
+                cid, name = (row.get("customer_id") or "").strip(), (row.get("name") or "").strip()
+                if not cid or not name or None in row:
+                    raise ValueError(f"{path} line {reader.line_num}: needs a non-blank customer_id and name and no extra cells")
+                if cid in customers:
+                    raise ValueError(f"{path} line {reader.line_num}: duplicate customer_id {cid!r}")
+                customers[cid] = name
+    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        raise ValueError(f"cannot read master data {path}: {exc}") from exc
+    if not customers:
+        raise ValueError(f"{path}: master data has no customers")
+    return customers
 
 
 def _grouped(sep: str) -> re.Pattern:
@@ -36,7 +53,7 @@ def _grouped(sep: str) -> re.Pattern:
 def parse_money(raw: str | None) -> tuple[Decimal | None, str | None]:
     """Whole-token amount parser -> (value, currency marker). Accepts '1.149,00', '1,149.00', '9,50',
     'EUR 105.00', '-53.80 EUR'. Rejects trailing junk, exponents, bad grouping, two currency markers,
-    magnitudes above 1e9, and the ambiguous '1,234' / '1.234' (one separator + three digits)."""
+    magnitudes above 1e9, more than 6 decimal places, and the ambiguous '1,234' / '1.234'."""
     m = MONEY_RE.fullmatch((raw or "").strip())
     if not m or (m["pre"] and m["post"]):
         return None, None
@@ -57,7 +74,9 @@ def parse_money(raw: str | None) -> tuple[Decimal | None, str | None]:
             return None, None
         num = num.replace(seps[0], "")
     value = Decimal(num)
-    return (value, m["pre"] or m["post"]) if abs(value) <= MAX_AMOUNT else (None, None)
+    if abs(value) > MAX_AMOUNT or -value.as_tuple().exponent > MAX_DECIMALS:
+        return None, None
+    return value, m["pre"] or m["post"]
 
 
 def parse_amount(raw: str | None) -> Decimal | None:
@@ -119,15 +138,17 @@ def validate(order: ExtractedOrder, refs: dict[str, str], customers: dict[str, s
         if price is None or price < 0:
             fail("price_valid", f"{key}.unit_price", f"unit price {ln.unit_price!r} is not a valid non-negative amount", key)
             price = None
-        if qty is None or price is None:
+        printed, printed_mark = parse_money(ln.line_amount)  # checked on its own, even if qty or price is bad
+        if ln.line_amount is not None:
+            marks.append((f"{key}.line_amount", key, printed_mark))
+            if printed is None:
+                fail("line_amount_matches", f"{key}.line_amount", f"cannot read printed amount {ln.line_amount!r}", key)
+        if qty is None or price is None:  # arithmetic needs both operands; the bad one is already reported
             computable = False
             continue
-        line_total = (qty * price).quantize(CENT, ROUND_HALF_UP)
-        if ln.line_amount is not None:
-            printed, printed_mark = parse_money(ln.line_amount)
-            marks.append((f"{key}.line_amount", key, printed_mark))
-            if printed != line_total:
-                fail("line_amount_matches", f"{key}.line_amount", f"printed {ln.line_amount!r} != {qty} x {price} = {line_total}", key)
+        line_total = (qty * price).quantize(CENT, ROUND_HALF_UP)  # exact product, rounded once
+        if printed is not None and printed != line_total:
+            fail("line_amount_matches", f"{key}.line_amount", f"printed {ln.line_amount!r} != {qty} x {price} = {line_total}", key)
         computed += line_total
         lines.append(dict(sku=ln.sku, description=ln.description, quantity=int(qty), unit_price=price, line_total=line_total))
 
