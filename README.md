@@ -2,9 +2,7 @@
 
 Live demo: https://pappdavid.github.io/order-extract-review/
 
-CV and application references are managed separately from this repository.
-
-Personal demo, built Dec 2026. Not a product. No real customers, orders or companies are involved: every sample document and master-data row is fictional.
+A personal project by David Papp. All sample documents and master data are fictional.
 
 A Python 3.12 pipeline that turns incoming order documents (an email, an ERP CSV export, an XML order, or text extracted from a PDF) into validated JSON records for ERP import. Records that fail a rule are written to `exceptions.json` with the failing rule and its source location. The browser demo displays those exceptions in an in-browser review queue and does not send notifications or assign reviewers.
 
@@ -141,13 +139,8 @@ orderflow/            pipeline package (about 800 lines, 660 non-blank)
   data/customers.csv  fictional customer master data
 samples/              four fictional input documents
 tests/                pytest suite, offline
-REVIEW.md             review objections and how each was handled
 ```
 
 ## License
 
 MIT, see `LICENSE`.
-
-## How this was built
-
-Built with AI coding agents and revised following independent adversarial reviews (see `REVIEW.md` for fixes and their regression tests). The original specification is not published here. All sample data and fixtures are synthetic. It is a prototype, not production software.

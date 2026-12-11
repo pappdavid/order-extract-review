@@ -1,4 +1,4 @@
-"""Regression tests for the second review round (see REVIEW.md). Each test names its objection."""
+"""Regression tests for the second review round. Each test names its objection."""
 
 import json
 from decimal import Decimal

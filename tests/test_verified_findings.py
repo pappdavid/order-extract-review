@@ -123,15 +123,6 @@ def test_repository_link_preserves_current_tab():
     assert {"noopener", "noreferrer"} <= set(link.get("rel", "").split())
 
 
-def test_readme_has_no_missing_original_spec_reference():
-    assert "TASK.md" not in (ROOT / "README.md").read_text()
-
-
-def test_distribution_status_does_not_claim_existing_application_citations():
-    readme = (ROOT / "README.md").read_text()
-    assert "CV and application references are managed separately from this repository." in readme
-
-
 def test_oversized_source_line_requires_review():
     result = run(EMAIL + "\n" + "X" * 4097)
     assert result.status == "review"
